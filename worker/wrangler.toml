@@ -1,0 +1,16 @@
+name = "token-tracker-reminder-worker"
+main = "src/index.ts"
+compatibility_date = "2025-01-01"
+compatibility_flags = ["nodejs_compat"]
+
+[vars]
+ALLOWED_ORIGIN = "http://localhost:5173"
+VAPID_SUBJECT = "mailto:admin@example.com"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "token-tracker-reminders"
+database_id = "REPLACE_WITH_D1_DATABASE_ID"
+
+[triggers]
+crons = ["*/30 * * * *"]
