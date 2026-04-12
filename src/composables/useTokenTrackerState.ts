@@ -1,4 +1,4 @@
-import { computed, reactive, watch } from 'vue';
+import { computed, reactive, ref, watch } from 'vue';
 import { getNextPlanningState } from '@/domain/planning';
 import {
   estimateConsumedPercentForDate,
@@ -151,6 +151,11 @@ export function useTokenTrackerState() {
     restored?.planning ? { ...restored.planning } : { ...defaultCycleState.planning }
   );
   const dayNotes = reactive<DayNotesMap>(restored?.dayNotes ? { ...restored.dayNotes } : {});
+  const dailyReminderDate = ref<ISODateString | null>(
+    planning[referenceDate.value] === 'on'
+      ? referenceDate.value
+      : null
+  );
 
   const initialMeasurementDate =
     restored?.activeMeasurementDate ??
@@ -247,10 +252,15 @@ export function useTokenTrackerState() {
   );
 
   function applyState(nextState: PersistedStateV2) {
+    const reminderCandidateDate = nextState.planning?.[referenceDate.value] === 'on'
+      ? referenceDate.value
+      : null;
+
     replaceMapEntries(usageHistory, nextState.usageHistory ?? {});
     replaceMapEntries(planning, nextState.planning ?? {});
     replaceMapEntries(dayNotes, nextState.dayNotes ?? {});
 
+    dailyReminderDate.value = reminderCandidateDate;
     normalizePlanningEntries(referenceDate.value, planning, cycle);
 
     snapshot.measurementDate = nextState.activeMeasurementDate;
@@ -606,6 +616,7 @@ export function useTokenTrackerState() {
     usageHistory,
     planning,
     dayNotes,
+    dailyReminderDate,
     formState,
     dayNoteMaxLength: DAY_NOTE_MAX_LENGTH,
     validationErrors,

@@ -28,6 +28,7 @@ Token Tracker is a Vue 3 + TypeScript single-page app to monitor token quota con
   - Service Worker offline app shell
   - In-app update prompt when a new version is available
   - App shortcuts in manifest
+  - Cloudflare Worker push reminder sync (MVP)
 
 ## Tech Stack
 
@@ -48,6 +49,7 @@ Token Tracker is a Vue 3 + TypeScript single-page app to monitor token quota con
 - `src/utils`: date/format helpers
 - `src/mocks`: cycle defaults and seed data
 - `public`: static assets (`manifest.webmanifest`, icons, `sw.js`)
+- `worker`: Cloudflare Worker for push reminder sync + cron dispatch
 - `tests`: unit tests for domain, services, and composables
 
 ## Scripts
@@ -65,3 +67,16 @@ pnpm test     # run unit tests
 pnpm install
 pnpm dev
 ```
+
+## Push Reminder Worker (MVP)
+
+Frontend requires:
+
+```bash
+VITE_PUSH_REMINDER_SYNC_ENDPOINT=https://<worker-domain>/api/push/sync
+VITE_PUSH_VAPID_PUBLIC_KEY=<vapid-public-key>
+```
+
+You can copy from `.env.example`.
+
+Worker setup and deploy instructions are in [worker/README.md](worker/README.md).

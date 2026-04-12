@@ -54,6 +54,12 @@ export interface CreateTrackerAccountInput {
   quotaPercent?: number;
 }
 
+export interface ReminderPlanningAccountSnapshot {
+  accountId: string;
+  accountName: string;
+  plannedOnDates: ISODateString[];
+}
+
 type TrackerAccountScope = 'active' | 'archived' | 'all';
 
 export interface ListTrackerAccountsOptions {
@@ -789,6 +795,31 @@ export function listTrackerAccounts(
       }
 
       return a.name.localeCompare(b.name);
+    });
+}
+
+export function listActiveReminderPlanningSnapshots(
+  referenceDate: ISODateString = todayIsoDate()
+): ReminderPlanningAccountSnapshot[] {
+  const workspace = loadWorkspace(referenceDate);
+  ensureWorkspaceAccounts(workspace, referenceDate);
+
+  return Object.values(workspace.accounts)
+    .filter((account) => !isArchivedAccount(account))
+    .map((account) => {
+      const activeCycle = workspace.cycles[account.activeCycleId];
+      const plannedOnDates = activeCycle
+        ? Object.entries(activeCycle.state.planning ?? {})
+          .filter(([, planningState]) => planningState === 'on')
+          .map(([date]) => date as ISODateString)
+          .sort((a, b) => a.localeCompare(b))
+        : [];
+
+      return {
+        accountId: account.id,
+        accountName: account.name,
+        plannedOnDates
+      };
     });
 }
 

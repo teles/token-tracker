@@ -1,4 +1,4 @@
-const SW_VERSION = '2026-04-12-v1';
+const SW_VERSION = '2026-04-12-v3';
 const APP_CACHE_NAME = `token-tracker-app-${SW_VERSION}`;
 const RUNTIME_CACHE_NAME = `token-tracker-runtime-${SW_VERSION}`;
 const APP_SHELL_URL = '/';
@@ -47,7 +47,60 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('message', (event) => {
   if (event.data?.type === 'SKIP_WAITING') {
     self.skipWaiting();
+    return;
   }
+
+  if (event.data?.type === 'SHOW_DAILY_REMINDER') {
+    event.waitUntil(showDailyReminderNotification(event.data));
+  }
+});
+
+self.addEventListener('push', (event) => {
+  let payload = {};
+
+  if (event.data) {
+    try {
+      payload = event.data.json() ?? {};
+    } catch {
+      payload = {};
+    }
+  }
+
+  event.waitUntil(showDailyReminderNotification(payload));
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+
+  const notificationData = event.notification.data ?? {};
+  const targetUrl = typeof notificationData.url === 'string'
+    ? notificationData.url
+    : '/';
+
+  event.waitUntil(
+    (async () => {
+      const windowClients = await self.clients.matchAll({
+        type: 'window',
+        includeUncontrolled: true
+      });
+
+      for (const client of windowClients) {
+        if ('focus' in client) {
+          await client.focus();
+
+          if ('navigate' in client) {
+            await client.navigate(targetUrl);
+          }
+
+          return;
+        }
+      }
+
+      if (self.clients.openWindow) {
+        await self.clients.openWindow(targetUrl);
+      }
+    })()
+  );
 });
 
 self.addEventListener('fetch', (event) => {
@@ -148,4 +201,30 @@ function isAppShellAssetRequest(request) {
   }
 
   return request.destination === 'image' && requestUrl.pathname.startsWith('/icons/');
+}
+
+async function showDailyReminderNotification(payload) {
+  const title = typeof payload?.title === 'string'
+    ? payload.title
+    : 'Token Tracker reminder';
+  const body = typeof payload?.body === 'string'
+    ? payload.body
+    : 'Planned usage day. Open the app to register consumption.';
+  const accountId = typeof payload?.accountId === 'string'
+    ? payload.accountId
+    : 'default';
+  const date = typeof payload?.date === 'string'
+    ? payload.date
+    : 'today';
+  const url = typeof payload?.url === 'string'
+    ? payload.url
+    : '/';
+
+  await self.registration.showNotification(title, {
+    body,
+    tag: `daily-reminder:${accountId}:${date}`,
+    data: {
+      url
+    }
+  });
 }

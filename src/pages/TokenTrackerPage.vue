@@ -77,6 +77,17 @@
     </div>
 
     <ProjectFooter :show-seo-copy="true" />
+    <ReminderCaptureModal
+      v-if="reminderTargetDate"
+      :open="isReminderModalOpen"
+      :account-name="activeAccount.name"
+      :date="reminderTargetDate"
+      :initial-consumed-percent-input="reminderConsumedPercentInput"
+      :initial-day-note-input="reminderDayNoteInput"
+      :error-message="reminderErrorMessage"
+      @close="closeReminderModal"
+      @submit="handleReminderSubmit"
+    />
     <SettingsModal
       :open="isSettingsOpen"
       :language="language"
@@ -95,7 +106,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import CalendarHeatmap from '@/components/CalendarHeatmap.vue';
 import CalendarLegend from '@/components/CalendarLegend.vue';
 import DiagnosticsGrid from '@/components/DiagnosticsGrid.vue';
@@ -103,14 +114,28 @@ import InsightCard from '@/components/InsightCard.vue';
 import PageHeader from '@/components/PageHeader.vue';
 import PlanningShortcuts from '@/components/PlanningShortcuts.vue';
 import ProjectFooter from '@/components/ProjectFooter.vue';
+import ReminderCaptureModal from '@/components/ReminderCaptureModal.vue';
 import SettingsModal from '@/components/SettingsModal.vue';
 import UsageInputCard from '@/components/UsageInputCard.vue';
 import { useI18n } from '@/composables/useI18n';
+import { estimateConsumedPercentForDate } from '@/domain/usage-history';
 import { useTokenTrackerState } from '@/composables/useTokenTrackerState';
 import {
   buildDataExportFileName,
   serializeDataExportPayload
 } from '@/services/data-transfer';
+import {
+  isDailyReminderEnabled,
+  isDailyReminderTimeReached,
+  markDailyReminderCaptured,
+  markDailyReminderPrompted,
+  notifyDailyReminder,
+  shouldOpenDailyReminder
+} from '@/services/daily-reminder';
+import {
+  isPushReminderSyncConfigured,
+  syncPushReminderSettings
+} from '@/services/push-reminder-sync';
 import { useUiLanguage } from '@/composables/useUiLanguage';
 import { appLanguageDescriptorByValue } from '@/types/app-settings';
 import type {
@@ -140,6 +165,10 @@ const {
   diagnostics,
   calendarDays,
   usageChartModel,
+  planning,
+  usageHistory,
+  dayNotes,
+  dailyReminderDate,
   planningStatusLabel,
   updateMeasurementDateInput,
   updateConsumedPercentInput,
@@ -166,8 +195,16 @@ const temporalViewMode = ref<TemporalViewMode>('heatmap');
 const isSettingsOpen = ref(false);
 const settingsAccountFeedback = ref<SettingsFeedback | null>(null);
 const settingsDataFeedback = ref<SettingsFeedback | null>(null);
+const isReminderModalOpen = ref(false);
+const reminderTargetDate = ref<ISODateString | null>(null);
+const reminderConsumedPercentInput = ref('');
+const reminderDayNoteInput = ref('');
+const reminderErrorMessage = ref('');
+const reminderClockTick = ref(0);
 const { language, setLanguage } = useUiLanguage();
 const { t } = useI18n();
+let reminderClockIntervalId: number | null = null;
+let reminderSyncTimeoutId: number | null = null;
 
 const languageLabel = computed(() => t(appLanguageDescriptorByValue[language.value].badgeLabelKey));
 const settingsAccounts = computed(() =>
@@ -193,6 +230,89 @@ function syncTrackerUrlWithAccount(accountId: string) {
   }
 }
 
+function toDisplayPercent(value: number): string {
+  const rounded = Math.round(value * 10) / 10;
+  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
+}
+
+async function maybeOpenDailyReminderModal() {
+  const reminderDate = dailyReminderDate.value;
+
+  if (!reminderDate || isReminderModalOpen.value) {
+    return;
+  }
+
+  if (!isDailyReminderEnabled(activeAccount.id)) {
+    return;
+  }
+
+  if (!isDailyReminderTimeReached(activeAccount.id)) {
+    return;
+  }
+
+  const hasMeasurementForDate = Number.isFinite(usageHistory[reminderDate]);
+  const shouldOpen = shouldOpenDailyReminder({
+    accountId: activeAccount.id,
+    date: reminderDate,
+    wasFutureUsagePlanned: true,
+    hasMeasurementForDate
+  });
+
+  if (!shouldOpen) {
+    return;
+  }
+
+  reminderTargetDate.value = reminderDate;
+  reminderConsumedPercentInput.value = toDisplayPercent(
+    estimateConsumedPercentForDate(reminderDate, usageHistory, cycle)
+  );
+  reminderDayNoteInput.value = dayNotes[reminderDate] ?? '';
+  reminderErrorMessage.value = '';
+  isReminderModalOpen.value = true;
+  markDailyReminderPrompted(activeAccount.id, reminderDate);
+
+  await notifyDailyReminder({
+    title: t('reminder.notificationTitle'),
+    body: t('reminder.notificationBody', {
+      account: activeAccount.name,
+      date: reminderDate
+    }),
+    accountId: activeAccount.id,
+    accountName: activeAccount.name,
+    date: reminderDate,
+    url: `/?account=${encodeURIComponent(activeAccount.id)}`
+  });
+}
+
+function closeReminderModal() {
+  isReminderModalOpen.value = false;
+  reminderErrorMessage.value = '';
+}
+
+function handleReminderSubmit(payload: { consumedPercentInput: string; dayNoteInput: string }) {
+  if (!reminderTargetDate.value) {
+    return;
+  }
+
+  updateMeasurementDateInput(reminderTargetDate.value);
+  updateConsumedPercentInput(payload.consumedPercentInput);
+  updateDayNoteInput(payload.dayNoteInput);
+
+  const errorMessage =
+    validationErrors.measurementDate ||
+    validationErrors.consumedPercent ||
+    validationErrors.dayNote;
+
+  if (errorMessage) {
+    reminderErrorMessage.value = errorMessage;
+    return;
+  }
+
+  markDailyReminderCaptured(activeAccount.id, reminderTargetDate.value);
+  isReminderModalOpen.value = false;
+  reminderErrorMessage.value = '';
+}
+
 watch(
   () => props.routeAccountId,
   (routeAccountId) => {
@@ -216,6 +336,71 @@ watch(
   },
   { immediate: true }
 );
+
+watch(
+  [
+    () => activeAccount.id,
+    () => dailyReminderDate.value,
+    () => (dailyReminderDate.value ? usageHistory[dailyReminderDate.value] : undefined),
+    () => reminderClockTick.value
+  ],
+  () => {
+    void maybeOpenDailyReminderModal();
+  },
+  { immediate: true }
+);
+
+function scheduleSilentPushReminderSync() {
+  if (typeof window === 'undefined' || !isPushReminderSyncConfigured()) {
+    return;
+  }
+
+  if (reminderSyncTimeoutId !== null) {
+    window.clearTimeout(reminderSyncTimeoutId);
+  }
+
+  reminderSyncTimeoutId = window.setTimeout(() => {
+    void syncPushReminderSettings({ requestPermission: false });
+    reminderSyncTimeoutId = null;
+  }, 1200);
+}
+
+watch(
+  [
+    () => activeAccount.id,
+    () => JSON.stringify(planning)
+  ],
+  () => {
+    scheduleSilentPushReminderSync();
+  }
+);
+
+onMounted(() => {
+  if (typeof window === 'undefined') {
+    return;
+  }
+
+  reminderClockTick.value = Date.now();
+  reminderClockIntervalId = window.setInterval(() => {
+    reminderClockTick.value = Date.now();
+  }, 30_000);
+});
+
+onBeforeUnmount(() => {
+  if (typeof window === 'undefined') {
+    return;
+  }
+
+  if (reminderClockIntervalId !== null) {
+    window.clearInterval(reminderClockIntervalId);
+    reminderClockIntervalId = null;
+  }
+
+  if (reminderSyncTimeoutId !== null) {
+    window.clearTimeout(reminderSyncTimeoutId);
+    reminderSyncTimeoutId = null;
+  }
+});
 
 async function handleSelectDay(date: ISODateString) {
   updateMeasurementDateInput(date);

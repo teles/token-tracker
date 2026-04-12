@@ -252,6 +252,30 @@ describe('useTokenTrackerState', () => {
     expect(importResult.importedLanguage).toBe('pt-BR');
   });
 
+  it('preserves reminder candidate when today was previously planned as future usage', () => {
+    const today = todayIsoDate();
+    const previousDay = addDays(today, -1);
+
+    globalThis.localStorage.setItem(
+      TOKEN_TRACKER_STORAGE_KEY,
+      JSON.stringify({
+        activeMeasurementDate: previousDay,
+        usageHistory: {
+          [previousDay]: 25
+        },
+        planning: {
+          [today]: 'on'
+        },
+        dayNotes: {}
+      })
+    );
+
+    const state = useTokenTrackerState();
+
+    expect(state.dailyReminderDate.value).toBe(today);
+    expect(state.planning[today]).toBeUndefined();
+  });
+
   it('resets cycle data to defaults', () => {
     const state = useTokenTrackerState();
     const cycleStart = state.cycle.cycleStart;

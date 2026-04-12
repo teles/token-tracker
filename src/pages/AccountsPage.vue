@@ -135,6 +135,67 @@
                     :placeholder="t('accounts.create.namePlaceholder')"
                   />
 
+                  <div class="rounded-lg border border-slate-700/70 bg-slate-900/65 px-3 py-2">
+                    <div class="flex items-start justify-between gap-3">
+                      <div>
+                        <p class="text-[11px] uppercase tracking-[0.16em] text-slate-500">{{ t('accounts.manage.reminderLabel') }}</p>
+                        <p class="mt-1 text-xs text-slate-400">{{ t('accounts.manage.reminderHint') }}</p>
+                      </div>
+                      <button
+                        type="button"
+                        role="switch"
+                        :aria-checked="managedReminderEnabled"
+                        class="relative inline-flex h-6 w-11 shrink-0 rounded-full border transition"
+                        :class="managedReminderEnabled
+                          ? 'border-cyan-300/70 bg-cyan-500/25'
+                          : 'border-slate-600/70 bg-slate-900/90'"
+                        @click="handleToggleReminderForSelectedAccount"
+                      >
+                        <span class="sr-only">{{ t('accounts.manage.reminderLabel') }}</span>
+                        <span
+                          class="inline-block h-5 w-5 translate-y-px rounded-full bg-slate-100 shadow-sm transition"
+                          :class="managedReminderEnabled ? 'translate-x-5' : 'translate-x-0.5'"
+                        />
+                      </button>
+                    </div>
+                    <p class="mt-2 text-[11px] text-slate-400">
+                      {{ managedReminderEnabled ? t('accounts.manage.reminderEnabled') : t('accounts.manage.reminderDisabled') }}
+                    </p>
+                  </div>
+
+                  <div class="rounded-lg border border-slate-700/70 bg-slate-900/65 px-3 py-2">
+                    <p class="text-[11px] uppercase tracking-[0.16em] text-slate-500">{{ t('accounts.manage.reminderTimeLabel') }}</p>
+                    <p class="mt-1 text-xs text-slate-400">{{ t('accounts.manage.reminderTimeHint') }}</p>
+                    <select
+                      v-model="managedReminderTime"
+                      class="mt-2 w-full rounded-lg border border-slate-700/70 bg-slate-900/80 px-2.5 py-2 text-sm text-slate-100 outline-none transition focus:border-cyan-300/60"
+                      @change="handleReminderTimeChange(($event.target as HTMLSelectElement).value)"
+                    >
+                      <option
+                        v-for="option in reminderTimeOptions"
+                        :key="option.value"
+                        :value="option.value"
+                      >
+                        {{ option.label }}
+                      </option>
+                    </select>
+                  </div>
+
+                  <div class="rounded-lg border border-slate-700/70 bg-slate-900/65 px-3 py-2">
+                    <p class="text-[11px] uppercase tracking-[0.16em] text-slate-500">{{ t('accounts.manage.pushSyncLabel') }}</p>
+                    <p class="mt-1 text-xs text-slate-400">
+                      {{ isPushSyncConfigured ? t('accounts.manage.pushSyncHint') : t('accounts.manage.pushSyncNotConfigured') }}
+                    </p>
+                    <button
+                      type="button"
+                      class="mt-2 w-full rounded-lg border border-cyan-300/60 bg-cyan-500/15 px-3 py-2 text-sm font-medium text-cyan-100 transition hover:border-cyan-200/70 disabled:cursor-not-allowed disabled:opacity-60"
+                      :disabled="!isPushSyncConfigured || isPushSyncing"
+                      @click="handleManualPushReminderSync"
+                    >
+                      {{ isPushSyncing ? t('accounts.manage.pushSyncing') : t('accounts.manage.pushSyncAction') }}
+                    </button>
+                  </div>
+
                   <div class="grid grid-cols-2 gap-2">
                     <button
                       type="button"
@@ -296,6 +357,16 @@ import {
   buildDataExportFileName,
   serializeDataExportPayload
 } from '@/services/data-transfer';
+import {
+  getDailyReminderTime,
+  isDailyReminderEnabled,
+  setDailyReminderTime,
+  setDailyReminderEnabled
+} from '@/services/daily-reminder';
+import {
+  isPushReminderSyncConfigured,
+  syncPushReminderSettings
+} from '@/services/push-reminder-sync';
 import type { ImportDataErrorCode } from '@/services/data-transfer';
 import type { CreateTrackerAccountInput } from '@/services/tracker-workspace';
 import { useUiLanguage } from '@/composables/useUiLanguage';
@@ -341,10 +412,14 @@ const newAccountProvider = ref<TrackerAccountProvider>('custom');
 const newAccountCadence = ref<TrackerCycleCadence>('monthly');
 const selectedActiveAccountId = ref('');
 const managedAccountName = ref('');
+const managedReminderEnabled = ref(true);
+const managedReminderTime = ref('09:00');
+const isPushSyncing = ref(false);
 const { language, setLanguage } = useUiLanguage();
 const { t } = useI18n();
 
 const languageLabel = computed(() => t(appLanguageDescriptorByValue[language.value].badgeLabelKey));
+const isPushSyncConfigured = computed(() => isPushReminderSyncConfigured());
 const settingsAccounts = computed(() =>
   accountSummaries.map((account) => ({
     id: account.id,
@@ -364,6 +439,21 @@ const cadenceOptions = computed<Array<{ value: TrackerCycleCadence; label: strin
   { value: 'monthly', label: t('settings.accounts.cadence.monthly') },
   { value: 'weekly', label: t('settings.accounts.cadence.weekly') }
 ]);
+const reminderTimeOptions = computed<Array<{ value: string; label: string }>>(() =>
+  Array.from({ length: 48 }, (_, index) => {
+    const totalMinutes = index * 30;
+    const hours = Math.floor(totalMinutes / 60)
+      .toString()
+      .padStart(2, '0');
+    const minutes = (totalMinutes % 60).toString().padStart(2, '0');
+    const value = `${hours}:${minutes}`;
+
+    return {
+      value,
+      label: value
+    };
+  })
+);
 
 watch(
   () => activeAccount.id,
@@ -386,11 +476,15 @@ watch(
     if (!selectedAccount) {
       selectedActiveAccountId.value = '';
       managedAccountName.value = '';
+      managedReminderEnabled.value = true;
+      managedReminderTime.value = '09:00';
       return;
     }
 
     selectedActiveAccountId.value = selectedAccount.id;
     managedAccountName.value = selectedAccount.name;
+    managedReminderEnabled.value = isDailyReminderEnabled(selectedAccount.id);
+    managedReminderTime.value = getDailyReminderTime(selectedAccount.id);
   },
   { immediate: true }
 );
@@ -480,6 +574,123 @@ function handleRenameSelectedAccount() {
       ? t('accounts.manage.renameSuccess')
       : t('accounts.manage.renameError')
   };
+}
+
+function handleToggleReminderForSelectedAccount() {
+  if (!selectedActiveAccountId.value) {
+    return;
+  }
+
+  const selectedAccount = accountSummaries.find((account) => account.id === selectedActiveAccountId.value);
+
+  if (!selectedAccount) {
+    return;
+  }
+
+  const nextEnabled = !managedReminderEnabled.value;
+  setDailyReminderEnabled(selectedAccount.id, nextEnabled);
+  managedReminderEnabled.value = nextEnabled;
+
+  accountFeedback.value = {
+    tone: 'success',
+    message: nextEnabled
+      ? t('accounts.manage.reminderEnabledSuccess')
+      : t('accounts.manage.reminderDisabledSuccess')
+  };
+
+  void syncPushReminderSettings({ requestPermission: false });
+}
+
+function handleReminderTimeChange(nextReminderTime: string) {
+  if (!selectedActiveAccountId.value) {
+    return;
+  }
+
+  const selectedAccount = accountSummaries.find((account) => account.id === selectedActiveAccountId.value);
+
+  if (!selectedAccount) {
+    return;
+  }
+
+  const saved = setDailyReminderTime(selectedAccount.id, nextReminderTime);
+
+  if (!saved) {
+    accountFeedback.value = {
+      tone: 'error',
+      message: t('accounts.manage.reminderTimeError')
+    };
+    return;
+  }
+
+  managedReminderTime.value = getDailyReminderTime(selectedAccount.id);
+
+  accountFeedback.value = {
+    tone: 'success',
+    message: t('accounts.manage.reminderTimeSaved', {
+      time: managedReminderTime.value
+    })
+  };
+
+  void syncPushReminderSettings({ requestPermission: false });
+}
+
+async function handleManualPushReminderSync() {
+  if (isPushSyncing.value) {
+    return;
+  }
+
+  if (!isPushSyncConfigured.value) {
+    accountFeedback.value = {
+      tone: 'error',
+      message: t('accounts.manage.pushSyncNotConfigured')
+    };
+    return;
+  }
+
+  isPushSyncing.value = true;
+
+  try {
+    const syncResult = await syncPushReminderSettings({ requestPermission: true });
+
+    if (syncResult.ok) {
+      accountFeedback.value = {
+        tone: 'success',
+        message: t('accounts.manage.pushSyncSuccess', {
+          count: syncResult.syncedAccounts ?? accountSummaries.length
+        })
+      };
+      return;
+    }
+
+    switch (syncResult.errorCode) {
+      case 'permission-required':
+      case 'permission-denied':
+        accountFeedback.value = {
+          tone: 'error',
+          message: t('accounts.manage.pushSyncPermissionError')
+        };
+        return;
+      case 'unsupported':
+        accountFeedback.value = {
+          tone: 'error',
+          message: t('accounts.manage.pushSyncUnsupported')
+        };
+        return;
+      case 'not-configured':
+        accountFeedback.value = {
+          tone: 'error',
+          message: t('accounts.manage.pushSyncNotConfigured')
+        };
+        return;
+      default:
+        accountFeedback.value = {
+          tone: 'error',
+          message: t('accounts.manage.pushSyncError')
+        };
+    }
+  } finally {
+    isPushSyncing.value = false;
+  }
 }
 
 function handleArchiveSelectedAccount() {
