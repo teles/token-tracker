@@ -72,6 +72,32 @@ describe('copilotProvider', () => {
     expect(window.notes.join(' ')).toContain('tokens');
   });
 
+  it('derives used from entitlement and remaining when credits_used is missing', async () => {
+    const payload = {
+      quota_reset_date_utc: '2027-01-01T00:00:00.000Z',
+      quota_snapshots: { premium_interactions: { unlimited: false, entitlement: 1500, remaining: 933 } }
+    };
+    const result = await copilotProvider.fetch(ctx(runnerReturning(JSON.stringify(payload))));
+    expect(result.ok).toBe(true);
+    const window = result.snapshot!.windows[0];
+    expect(window.used).toBe(567); // 1500 - 933, not 0
+    expect(window.limit).toBe(1500);
+    expect(window.remaining).toBe(933);
+    expect(window.notes.join(' ')).toContain('credits_used');
+  });
+
+  it('fails instead of reporting a full quota when used and remaining are both missing', async () => {
+    const payload = {
+      quota_reset_date_utc: '2027-01-01T00:00:00.000Z',
+      quota_snapshots: { premium_interactions: { unlimited: false, entitlement: 1500 } }
+    };
+    const result = await copilotProvider.fetch(ctx(runnerReturning(JSON.stringify(payload))));
+    expect(result.ok).toBe(false);
+    expect(result.snapshot).toBeUndefined();
+    expect(result.error).toContain('credits_used');
+    expect(result.error).toContain('premium_interactions');
+  });
+
   it('returns a clear error for malformed JSON', async () => {
     const result = await copilotProvider.fetch(ctx(runnerReturning('not json')));
     expect(result.ok).toBe(false);

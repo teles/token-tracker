@@ -59,14 +59,19 @@ function resolveResetInstant(payload: RawPayload): string | null {
   return null;
 }
 
-function buildWindow(id: string, raw: RawSnapshot, resetAt: string): UsageWindow {
+/**
+ * Returns null when usage cannot be determined for a limited window (neither
+ * `credits_used` nor a `remaining` to derive it from): reporting zero used would
+ * wrongly claim the whole quota is left.
+ */
+function buildWindow(id: string, raw: RawSnapshot, resetAt: string): UsageWindow | null {
   const label = WINDOW_LABELS[id] ?? humanizeId(id);
   const unlimited = raw.unlimited === true;
   const tokenBasedBilling = raw.token_based_billing === true;
   const windowStart = subtractMonthsUtc(new Date(resetAt), 1).toISOString();
   const notes: string[] = [];
 
-  const creditsUsed = asFiniteNumber(raw.credits_used) ?? 0;
+  const creditsUsedRaw = asFiniteNumber(raw.credits_used);
   const entitlement = asFiniteNumber(raw.entitlement);
   const remainingRaw = asFiniteNumber(raw.remaining) ?? asFiniteNumber(raw.quota_remaining);
 
@@ -80,7 +85,7 @@ function buildWindow(id: string, raw: RawSnapshot, resetAt: string): UsageWindow
       id,
       label,
       unit: tokenBasedBilling ? 'tokens' : 'credits',
-      used: creditsUsed,
+      used: creditsUsedRaw ?? 0,
       limit: null,
       remaining: null,
       resetAt,
@@ -97,7 +102,7 @@ function buildWindow(id: string, raw: RawSnapshot, resetAt: string): UsageWindow
       id,
       label,
       unit: tokenBasedBilling ? 'tokens' : 'credits',
-      used: creditsUsed,
+      used: creditsUsedRaw ?? 0,
       limit: 0,
       remaining: 0,
       resetAt,
@@ -113,6 +118,17 @@ function buildWindow(id: string, raw: RawSnapshot, resetAt: string): UsageWindow
   }
 
   const limit = entitlement;
+
+  let creditsUsed: number;
+  if (creditsUsedRaw !== null) {
+    creditsUsed = creditsUsedRaw;
+  } else if (limit !== null && remainingRaw !== null) {
+    creditsUsed = Math.max(0, limit - remainingRaw);
+    notes.push('Uso derivado de entitlement - remaining ("credits_used" ausente na resposta).');
+  } else {
+    return null;
+  }
+
   const remaining = remainingRaw ?? (limit !== null ? Math.max(0, limit - creditsUsed) : null);
 
   return {
@@ -206,7 +222,15 @@ export const copilotProvider: QuotaProvider = {
       if (!isObject(raw)) {
         continue;
       }
-      windows.push(buildWindow(id, raw as RawSnapshot, resetAt));
+      const window = buildWindow(id, raw as RawSnapshot, resetAt);
+      if (!window) {
+        return {
+          ...base,
+          ok: false,
+          error: `Formato inesperado em /copilot_internal/user: a janela "${id}" não traz "credits_used" nem "remaining", então não dá para saber o uso.`
+        };
+      }
+      windows.push(window);
     }
 
     if (windows.length === 0) {
