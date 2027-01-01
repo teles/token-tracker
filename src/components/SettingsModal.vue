@@ -90,7 +90,7 @@
 
           <section class="space-y-2 border-t border-slate-700/70 pt-4">
             <p class="text-sm font-medium text-slate-100">{{ t('settings.data.title') }}</p>
-            <div class="grid gap-2 sm:grid-cols-3">
+            <div class="grid gap-2 sm:grid-cols-2">
               <button
                 type="button"
                 class="rounded-xl border border-slate-700/80 bg-slate-950/55 px-3 py-2 text-sm text-slate-100 transition hover:border-cyan-300/60 hover:text-cyan-100"
@@ -104,6 +104,13 @@
                 @click="triggerImportSelection"
               >
                 {{ t('settings.data.import') }}
+              </button>
+              <button
+                type="button"
+                class="rounded-xl border border-slate-700/80 bg-slate-950/55 px-3 py-2 text-sm text-slate-100 transition hover:border-cyan-300/60 hover:text-cyan-100"
+                @click="emit('share-calendar')"
+              >
+                {{ t('settings.data.shareCalendar') }}
               </button>
               <button
                 type="button"
@@ -181,6 +188,7 @@ const emit = defineEmits<{
   (event: 'update:language', value: AppLanguage): void;
   (event: 'export-data'): void;
   (event: 'import-data', file: File): void;
+  (event: 'share-calendar'): void;
   (event: 'reset-cycle'): void;
   (event: 'switch-account', accountId: string): void;
 }>();

@@ -89,6 +89,7 @@
       @switch-account="handleSwitchAccount"
       @export-data="handleExportData"
       @import-data="handleImportData"
+      @share-calendar="handleShareCalendar"
       @reset-cycle="handleResetCycle"
     />
   </main>
@@ -111,6 +112,11 @@ import {
   buildDataExportFileName,
   serializeDataExportPayload
 } from '@/services/data-transfer';
+import {
+  buildCalendarShareUrl,
+  createCalendarSharePayload,
+  encodeCalendarSharePayload
+} from '@/services/calendar-share';
 import { useUiLanguage } from '@/composables/useUiLanguage';
 import { appLanguageDescriptorByValue } from '@/types/app-settings';
 import type {
@@ -133,6 +139,7 @@ const {
   cycle,
   activeAccount,
   accountSummaries,
+  snapshot,
   formState,
   dayNoteMaxLength,
   validationErrors,
@@ -314,6 +321,70 @@ function handleExportData() {
   settingsDataFeedback.value = {
     tone: 'success',
     message: t('settings.data.exportSuccess')
+  };
+}
+
+async function handleShareCalendar() {
+  if (typeof window === 'undefined' || typeof URL === 'undefined') {
+    settingsDataFeedback.value = {
+      tone: 'error',
+      message: t('settings.data.shareCalendarUnavailable')
+    };
+    return;
+  }
+
+  const payload = createCalendarSharePayload({
+    language: language.value,
+    accountName: activeAccount.name,
+    cycleStart: cycle.cycleStart,
+    resetDate: cycle.resetDate,
+    measurementDate: snapshot.measurementDate,
+    monthLabel: monthLabel.value,
+    summary: {
+      consumedPercent: diagnostics.value.consumedPercent,
+      remainingPercent: diagnostics.value.remainingPercent,
+      plannedUsageDays: diagnostics.value.plannedUsageDays,
+      safeDailyBudgetPlannedDays: diagnostics.value.safeDailyBudgetPlannedDays,
+      estimatedExhaustionDate: diagnostics.value.estimatedExhaustionDate,
+      safetyStatus: diagnostics.value.safetyStatus
+    },
+    days: calendarDays.value
+  });
+  const encodedPayload = encodeCalendarSharePayload(payload);
+  const shareUrl = buildCalendarShareUrl(encodedPayload, window.location.origin);
+
+  if (shareUrl.length > 18000) {
+    settingsDataFeedback.value = {
+      tone: 'error',
+      message: t('settings.data.shareCalendarTooLarge')
+    };
+    return;
+  }
+
+  const canUseClipboard = typeof navigator !== 'undefined'
+    && !!navigator.clipboard
+    && typeof navigator.clipboard.writeText === 'function';
+
+  if (canUseClipboard) {
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      settingsDataFeedback.value = {
+        tone: 'success',
+        message: t('settings.data.shareCalendarCopied')
+      };
+      return;
+    } catch {
+      // Manual copy fallback below.
+    }
+  }
+
+  if (typeof window.prompt === 'function') {
+    window.prompt(t('settings.data.shareCalendarPrompt'), shareUrl);
+  }
+
+  settingsDataFeedback.value = {
+    tone: 'success',
+    message: t('settings.data.shareCalendarReady')
   };
 }
 
