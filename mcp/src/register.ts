@@ -27,13 +27,37 @@ const baseOutputShape = {
 
 const datePattern = /^\d{4}-\d{2}-\d{2}$/;
 
-const plannedShape = {
+/** True only for dates that exist in the calendar (rejects 2027-13-45, 2027-02-30...). */
+export function isRealIsoDate(value: string): boolean {
+  if (!datePattern.test(value)) {
+    return false;
+  }
+  const [year, month, day] = value.split('-').map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return (
+    date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day
+  );
+}
+
+const plannedDateSchema = z
+  .string()
+  .regex(datePattern, 'Use o formato AAAA-MM-DD')
+  .superRefine((value, ctx) => {
+    if (datePattern.test(value) && !isRealIsoDate(value)) {
+      ctx.addIssue({
+        code: 'custom',
+        message: `Data inexistente no calendário: ${value}. Use uma data real no formato AAAA-MM-DD.`
+      });
+    }
+  });
+
+export const plannedShape = {
   dias_uteis: z
     .boolean()
     .optional()
     .describe('Quando verdadeiro, conta segunda a sexta até o reset como dias de trabalho.'),
   datas: z
-    .array(z.string().regex(datePattern, 'Use o formato AAAA-MM-DD'))
+    .array(plannedDateSchema)
     .optional()
     .describe('Datas específicas (AAAA-MM-DD) em que você planeja trabalhar até o reset.')
 };
