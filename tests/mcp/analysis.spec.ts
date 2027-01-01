@@ -46,6 +46,19 @@ describe('analyzeBudget', () => {
     expect(view.budgetPerPlannedDay).toBeCloseTo(150, 5);
   });
 
+  it('counts today as planned in the clock timezone late in the evening', () => {
+    // 2027-01-02T01:00Z is still 22:00 of 2027-01-01 in America/Sao_Paulo.
+    const window = makeWindow({ used: 0, limit: 300, resetAt: '2027-01-10T03:00:00Z' });
+    const snapshot = makeSnapshot([window]);
+    const planned = { dates: ['2027-01-01'] };
+    const sao = analyzeBudget(window, snapshot, fixedClock('2027-01-02T01:00:00Z', 'America/Sao_Paulo'), planned);
+    expect(sao.plannedUsageDays).toBe(1);
+    expect(sao.budgetPerPlannedDay).toBeCloseTo(300, 5);
+    // In UTC the same instant is already 2027-01-02, so that date is in the past.
+    const utc = analyzeBudget(window, snapshot, fixedClock('2027-01-02T01:00:00Z', 'UTC'), planned);
+    expect(utc.plannedUsageDays).toBe(0);
+  });
+
   it('computes reset time from instants regardless of timezone', () => {
     const window = makeWindow({ resetAt: '2027-01-01T00:00:00.000Z' });
     const snapshot = makeSnapshot([window], { dataCapturedAt: '2026-12-31T23:00:00Z' });

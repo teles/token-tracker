@@ -32,6 +32,32 @@ export function toUtcIsoDate(date: Date): ISODateString {
   return `${year}-${month}-${day}` as ISODateString;
 }
 
+/**
+ * Calendar date (YYYY-MM-DD) of an instant as seen in the given IANA timezone.
+ * "Today" for planning is the user's local day, not the UTC day: between 21:00 and
+ * midnight in America/Sao_Paulo the UTC date is already tomorrow.
+ */
+export function toIsoDateInTimeZone(date: Date, timeZone: string): ISODateString {
+  try {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit'
+    }).formatToParts(date);
+    const pick = (type: string) => parts.find((part) => part.type === type)?.value;
+    const year = pick('year');
+    const month = pick('month');
+    const day = pick('day');
+    if (year && month && day) {
+      return `${year}-${month}-${day}` as ISODateString;
+    }
+  } catch {
+    // Unknown timezone: fall back to the UTC calendar date below.
+  }
+  return toUtcIsoDate(date);
+}
+
 /** Subtracts whole UTC months, clamping the day of month (handles month-length overflow). */
 export function subtractMonthsUtc(date: Date, months: number): Date {
   const result = new Date(date.getTime());

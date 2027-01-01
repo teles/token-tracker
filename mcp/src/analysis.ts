@@ -10,7 +10,16 @@ import { summarizePlanningStates } from '@/domain/planning';
 import { eachDayInclusive, isWeekend } from '@/utils/date';
 import type { ISODateString, PlanningMap, SafetyStatus } from '@/types/token-tracker';
 import type { Clock } from './clock';
-import { DAY_MS, daysUntilCeil, formatAge, formatDuration, formatInstant, msBetween, toUtcIsoDate } from './time';
+import {
+  DAY_MS,
+  daysUntilCeil,
+  formatAge,
+  formatDuration,
+  formatInstant,
+  msBetween,
+  toIsoDateInTimeZone,
+  toUtcIsoDate
+} from './time';
 import type { ProviderSnapshot, QuotaUnit, UsageWindow } from './providers/types';
 
 export interface WindowCommon {
@@ -177,8 +186,9 @@ export function analyzeBudget(
   let budgetPerPlannedDay: number | null = null;
 
   if (planned && !window.unlimited && remaining !== null) {
-    const todayIso = toUtcIsoDate(now);
-    const resetIso = toUtcIsoDate(resetDate);
+    const timeZone = clock.timeZone();
+    const todayIso = toIsoDateInTimeZone(now, timeZone);
+    const resetIso = toIsoDateInTimeZone(resetDate, timeZone);
     plannedUsageDays = countPlannedUsageDays(planned, todayIso, resetIso);
     if (plannedUsageDays !== null) {
       budgetPerPlannedDay = calculateBudgetPerPlannedDay(remaining, plannedUsageDays);
